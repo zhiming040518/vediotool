@@ -30,6 +30,7 @@ classifiers = [
 ]
 dependencies = [
     "opencv-python>=4.5",
+    "prompt-toolkit>=3.0.20,<4",
 ]
 
 [project.scripts]

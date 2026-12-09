@@ -15,6 +15,7 @@ setup(
     python_requires=">=3.8",
     install_requires=[
         "opencv-python>=4.5",
+        "prompt-toolkit>=3.0.20,<4",
     ],
     entry_points={
         "console_scripts": [

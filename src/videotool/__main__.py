@@ -24,6 +24,24 @@ from pathlib import Path
 
 import cv2
 
+from videotool.interactive import normalize_path, read_input
+
+
+# Match UTF-8 input from PowerShell/pipes and keep Chinese paths readable.
+if sys.platform == "win32":
+    for _stream in (sys.stdin, sys.stdout, sys.stderr):
+        try:
+            _stream.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError, OSError):
+            pass
+
+
+def _positive_int(value):
+    number = int(value)
+    if number <= 0:
+        raise argparse.ArgumentTypeError("must be a positive integer")
+    return number
+
 
 def _imwrite_safe(path, frame):
     """Save an image to disk, handling non-ASCII paths on Windows.
@@ -153,7 +171,7 @@ def extract_frames(video_path, frame_indices, output_dir, img_format="jpg", img_
     return saved_count
 
 
-def interactive_mode():
+def interactive_mode(output=None, name=None):
     """Prompt the user for video path(s) and output directory interactively.
 
     Returns (video_paths, output_dir, img_name, multi_video).
@@ -171,7 +189,7 @@ def interactive_mode():
         else:
             prompt = f"  继续添加第 {len(video_paths) + 1} 个视频 (直接回车结束): "
 
-        raw = input(prompt).strip().strip('"').strip("'")
+        raw = normalize_path(read_input(prompt, is_path=True))
         if not raw:
             if not video_paths:
                 print("  路径不能为空，请重新输入。", flush=True)
@@ -197,10 +215,12 @@ def interactive_mode():
         print(flush=True)
 
     # Prompt for output directory
-    if multi_video:
+    if output is not None:
+        output_dir = normalize_path(output)
+    elif multi_video:
         # Multi-video: output is required, no default
         while True:
-            raw = input(f"请输入输出路径 (多视频模式下必填):\n  → ").strip().strip('"').strip("'")
+            raw = normalize_path(read_input("请输入输出路径 (多视频模式下必填):\n  → ", is_path=True))
             if not raw:
                 print("  多视频模式下输出路径不能为空，请重新输入。", flush=True)
                 continue
@@ -208,7 +228,7 @@ def interactive_mode():
             break
     else:
         default_output = str(video_paths[0].parent / f"{video_paths[0].stem}_frames")
-        raw = input(f"请输入输出路径 (直接回车则默认):\n  → {default_output}\n  ").strip().strip('"').strip("'")
+        raw = normalize_path(read_input(f"请输入输出路径 (直接回车则默认):\n  → {default_output}\n  ", is_path=True))
         if raw:
             output_dir = raw
         else:
@@ -219,13 +239,15 @@ def interactive_mode():
 
     # Prompt for output filename prefix
     default_name = "frame"
-    raw = input(f"请输入输出文件名前缀 (直接回车则默认 \"{default_name}\"):\n  → ").strip().strip('"').strip("'")
-
-    if raw:
-        img_name = raw
+    if name is not None:
+        img_name = name
     else:
-        img_name = default_name
-        print(f"  使用默认前缀: {img_name}", flush=True)
+        raw = read_input(f"请输入输出文件名前缀 (直接回车则默认 \"{default_name}\"):\n  → ").strip()
+        if raw:
+            img_name = raw
+        else:
+            img_name = default_name
+            print(f"  使用默认前缀: {img_name}", flush=True)
 
     print(flush=True)
 
@@ -298,13 +320,13 @@ def main():
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument(
         "-f", "--frame-interval",
-        type=int,
+        type=_positive_int,
         metavar="N",
         help="Extract one frame every N frames.",
     )
     group.add_argument(
         "-t", "--total-frames",
-        type=int,
+        type=_positive_int,
         metavar="N",
         help="Extract exactly N evenly-spaced frames from the video.",
     )
@@ -326,7 +348,7 @@ def main():
     parser.add_argument(
         "-n", "--name",
         type=str,
-        default="frame",
+        default=None,
         metavar="NAME",
         help="Output image filename prefix (default: frame). e.g. --name pic → pic_000001.jpg",
     )
@@ -344,10 +366,14 @@ def main():
     # --- Determine mode: interactive, single-video, or multi-video ---
     if not args.input:
         # Interactive mode: prompt for video path(s)
-        video_paths, output_dir, img_name, multi_video = interactive_mode()
+        try:
+            video_paths, output_dir, img_name, multi_video = interactive_mode(args.output, args.name)
+        except (EOFError, KeyboardInterrupt):
+            print("\n已取消输入。", file=sys.stderr)
+            sys.exit(130)
     elif len(args.input) == 1:
         # Single video mode
-        video_path = Path(args.input[0])
+        video_path = Path(normalize_path(args.input[0]))
         if not video_path.exists():
             print(f"Error: file not found: {args.input[0]}", file=sys.stderr, flush=True)
             sys.exit(1)
@@ -357,11 +383,11 @@ def main():
         video_paths = [video_path]
 
         if args.output:
-            output_dir = args.output
+            output_dir = normalize_path(args.output)
         else:
             output_dir = str(video_path.parent / f"{video_path.stem}_frames")
 
-        img_name = args.name
+        img_name = args.name if args.name is not None else "frame"
         multi_video = False
     else:
         # Multi-video mode: require -o
@@ -375,7 +401,7 @@ def main():
 
         video_paths = []
         for p in args.input:
-            vp = Path(p)
+            vp = Path(normalize_path(p))
             if not vp.exists():
                 print(f"Error: file not found: {p}", file=sys.stderr, flush=True)
                 sys.exit(1)
@@ -384,8 +410,8 @@ def main():
                 sys.exit(1)
             video_paths.append(vp)
 
-        output_dir = args.output
-        img_name = args.name
+        output_dir = normalize_path(args.output)
+        img_name = args.name if args.name is not None else "frame"
         multi_video = True
 
     # --- Process all videos ---

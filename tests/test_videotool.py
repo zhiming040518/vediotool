@@ -149,7 +149,7 @@ class ExtractionTests(unittest.TestCase):
     def test_interactive_cli_preserves_options_and_supports_piped_paths(self):
         output = self.directory / "interactive"
         result = self.run_cli("-f", 2, "-o", output, "-n", "pic",
-                              stdin='"{}"\n\n'.format(self.video))
+                              stdin='"{}"\n\n\n\n'.format(self.video))
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(len(list(output.glob("pic_*.jpg"))), 3)
         self.assertNotIn("请输入输出路径", result.stdout)

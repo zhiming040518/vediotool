@@ -16,6 +16,7 @@ venv/
 .idea/
 
 # Test outputs
+.local/
 test_video_frames/
 boundary_test/
 *.mp4
